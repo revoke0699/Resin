@@ -265,6 +265,38 @@ func HandleHistoryTraffic(mgr *metrics.Manager) http.Handler {
 	})
 }
 
+// HandleTrafficUsage handles GET /api/v1/metrics/traffic/usage.
+// It returns traffic totals per platform or per subscription for a time range.
+func HandleTrafficUsage(mgr *metrics.Manager) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		scope := metrics.TrafficScope(r.URL.Query().Get("scope"))
+		if scope != metrics.TrafficScopePlatform && scope != metrics.TrafficScopeSubscription {
+			WriteError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "scope must be platform or subscription")
+			return
+		}
+		from, to, ok := parseMetricsTimeRange(w, r)
+		if !ok {
+			return
+		}
+		rows, err := mgr.QueryTrafficUsage(scope, from.Unix(), to.Unix())
+		if err != nil {
+			WriteError(w, http.StatusInternalServerError, "INTERNAL", err.Error())
+			return
+		}
+		items := mapItems(rows, func(row metrics.TrafficUsageRow) map[string]any {
+			return map[string]any{
+				"id":            row.ID,
+				"ingress_bytes": row.IngressBytes,
+				"egress_bytes":  row.EgressBytes,
+			}
+		})
+		WriteJSON(w, http.StatusOK, map[string]any{
+			"scope": string(scope),
+			"items": items,
+		})
+	})
+}
+
 // HandleHistoryRequests handles GET /api/v1/metrics/history/requests.
 func HandleHistoryRequests(mgr *metrics.Manager) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -1,5 +1,7 @@
 package proxy
 
+import "github.com/Resinat/Resin/internal/node"
+
 type ProxyType int
 
 const (
@@ -38,6 +40,10 @@ type RequestFinishedEvent struct {
 	IsConnect  bool
 	NetOK      bool
 	DurationNs int64
+	// NodeHash is the routed node (node.Zero for direct or unrouted requests).
+	NodeHash     node.Hash
+	IngressBytes int64 // bytes from upstream to client
+	EgressBytes  int64 // bytes from client to upstream
 }
 
 // RequestLogEntry captures per-request details for the structured request log.

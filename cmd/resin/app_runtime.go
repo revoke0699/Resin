@@ -302,6 +302,13 @@ func (a *resinApp) initObservability() error {
 		ConnectionsIntervalSec:      metricsCfg.ConnectionsIntervalSec,
 		LeasesRealtimeCapacity:      metricsCfg.LeasesRealtimeCapacity,
 		LeasesIntervalSec:           metricsCfg.LeasesIntervalSec,
+		NodeSubscriptions: func(hash node.Hash) []string {
+			entry, ok := a.topoRuntime.pool.GetEntry(hash)
+			if !ok {
+				return nil
+			}
+			return entry.SubscriptionIDs()
+		},
 		RuntimeStats: &runtimeStatsAdapter{
 			pool:   a.topoRuntime.pool,
 			router: a.topoRuntime.router,

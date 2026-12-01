@@ -19,6 +19,15 @@ CREATE TABLE IF NOT EXISTS metric_traffic_bucket (
 	egress_bytes      INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS metric_scoped_traffic_bucket (
+	bucket_start_unix INTEGER NOT NULL,
+	scope             TEXT NOT NULL,
+	scope_id          TEXT NOT NULL,
+	ingress_bytes     INTEGER NOT NULL DEFAULT 0,
+	egress_bytes      INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (bucket_start_unix, scope, scope_id)
+);
+
 CREATE TABLE IF NOT EXISTS metric_request_bucket (
 	bucket_start_unix  INTEGER NOT NULL,
 	platform_id        TEXT,
@@ -113,6 +122,16 @@ func (r *MetricsRepo) WriteBucket(data *BucketFlushData) error {
 		data.BucketStartUnix, data.Traffic.IngressBytes, data.Traffic.EgressBytes)
 	if err != nil {
 		return fmt.Errorf("metrics repo upsert global traffic: %w", err)
+	}
+
+	for key, acc := range data.ScopedTraffic {
+		_, err = tx.Exec(`INSERT INTO metric_scoped_traffic_bucket (bucket_start_unix, scope, scope_id, ingress_bytes, egress_bytes)
+			VALUES (?,?,?,?,?) ON CONFLICT(bucket_start_unix, scope, scope_id)
+			DO UPDATE SET ingress_bytes = excluded.ingress_bytes, egress_bytes = excluded.egress_bytes`,
+			data.BucketStartUnix, string(key.Scope), key.ID, acc.IngressBytes, acc.EgressBytes)
+		if err != nil {
+			return fmt.Errorf("metrics repo upsert scoped traffic: %w", err)
+		}
 	}
 
 	// Requests.
@@ -221,6 +240,35 @@ func (r *MetricsRepo) QueryTraffic(from, to int64) ([]TrafficBucketRow, error) {
 		var row TrafficBucketRow
 		if err := rows.Scan(&row.BucketStartUnix, &row.IngressBytes, &row.EgressBytes); err != nil {
 			continue
+		}
+		result = append(result, row)
+	}
+	return result, rows.Err()
+}
+
+// TrafficUsageRow is the traffic total of one platform or subscription.
+type TrafficUsageRow struct {
+	ID           string `json:"id"`
+	IngressBytes int64  `json:"ingress_bytes"`
+	EgressBytes  int64  `json:"egress_bytes"`
+}
+
+// QueryTrafficUsage sums persisted traffic per scope ID over a time range.
+func (r *MetricsRepo) QueryTrafficUsage(scope TrafficScope, from, to int64) ([]TrafficUsageRow, error) {
+	rows, err := r.db.Query(`SELECT scope_id, SUM(ingress_bytes), SUM(egress_bytes)
+		FROM metric_scoped_traffic_bucket
+		WHERE scope = ? AND bucket_start_unix >= ? AND bucket_start_unix <= ?
+		GROUP BY scope_id`, string(scope), from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var result []TrafficUsageRow
+	for rows.Next() {
+		var row TrafficUsageRow
+		if err := rows.Scan(&row.ID, &row.IngressBytes, &row.EgressBytes); err != nil {
+			return nil, err
 		}
 		result = append(result, row)
 	}

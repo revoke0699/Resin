@@ -51,6 +51,40 @@ func (m *Manager) QueryHistoryTraffic(fromUnix, toUnix int64) ([]TrafficBucketRo
 	return rows, nil
 }
 
+// QueryTrafficUsage returns per-platform or per-subscription traffic totals in
+// a time range, including the in-progress bucket, largest first.
+func (m *Manager) QueryTrafficUsage(scope TrafficScope, fromUnix, toUnix int64) ([]TrafficUsageRow, error) {
+	if err := m.prepareHistoryRead(time.Now()); err != nil {
+		return nil, err
+	}
+	rows, err := m.repo.QueryTrafficUsage(scope, fromUnix, toUnix)
+	if err != nil {
+		return nil, err
+	}
+
+	currentBucketStart, current := m.bucket.SnapshotScopedTraffic(scope)
+	if bucketInRangeUnix(currentBucketStart, fromUnix, toUnix) {
+		for i := range rows {
+			if acc, ok := current[rows[i].ID]; ok {
+				rows[i].IngressBytes += acc.IngressBytes
+				rows[i].EgressBytes += acc.EgressBytes
+				delete(current, rows[i].ID)
+			}
+		}
+		for id, acc := range current {
+			rows = append(rows, TrafficUsageRow{ID: id, IngressBytes: acc.IngressBytes, EgressBytes: acc.EgressBytes})
+		}
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		ti, tj := rows[i].IngressBytes+rows[i].EgressBytes, rows[j].IngressBytes+rows[j].EgressBytes
+		if ti != tj {
+			return ti > tj
+		}
+		return rows[i].ID < rows[j].ID
+	})
+	return rows, nil
+}
+
 func (m *Manager) QueryHistoryRequests(fromUnix, toUnix int64, platformID string) ([]RequestBucketRow, error) {
 	if err := m.prepareHistoryRead(time.Now()); err != nil {
 		return nil, err
