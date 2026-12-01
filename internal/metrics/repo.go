@@ -127,7 +127,7 @@ func (r *MetricsRepo) WriteBucket(data *BucketFlushData) error {
 	for key, acc := range data.ScopedTraffic {
 		_, err = tx.Exec(`INSERT INTO metric_scoped_traffic_bucket (bucket_start_unix, scope, scope_id, ingress_bytes, egress_bytes)
 			VALUES (?,?,?,?,?) ON CONFLICT(bucket_start_unix, scope, scope_id)
-			DO UPDATE SET ingress_bytes = excluded.ingress_bytes, egress_bytes = excluded.egress_bytes`,
+			DO UPDATE SET ingress_bytes = ingress_bytes + excluded.ingress_bytes, egress_bytes = egress_bytes + excluded.egress_bytes`,
 			data.BucketStartUnix, string(key.Scope), key.ID, acc.IngressBytes, acc.EgressBytes)
 		if err != nil {
 			return fmt.Errorf("metrics repo upsert scoped traffic: %w", err)
