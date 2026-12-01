@@ -390,6 +390,9 @@ type CreatePlatformRequest struct {
 
 // CreatePlatform creates a new platform.
 func (s *ControlPlaneService) CreatePlatform(req CreatePlatformRequest) (*PlatformResponse, error) {
+	s.platformMu.Lock()
+	defer s.platformMu.Unlock()
+
 	// Validate name.
 	if req.Name == nil {
 		return nil, invalidArg("name is required")
@@ -473,6 +476,9 @@ func (s *ControlPlaneService) CreatePlatform(req CreatePlatformRequest) (*Platfo
 // This is not RFC 7396 JSON Merge Patch: patch must be a non-empty object and
 // null values are rejected.
 func (s *ControlPlaneService) UpdatePlatform(id string, patchJSON json.RawMessage) (*PlatformResponse, error) {
+	s.platformMu.Lock()
+	defer s.platformMu.Unlock()
+
 	patch, verr := parseMergePatch(patchJSON)
 	if verr != nil {
 		return nil, verr
@@ -600,6 +606,9 @@ func (s *ControlPlaneService) UpdatePlatform(id string, patchJSON json.RawMessag
 
 // DeletePlatform deletes a platform.
 func (s *ControlPlaneService) DeletePlatform(id string) error {
+	s.platformMu.Lock()
+	defer s.platformMu.Unlock()
+
 	if id == platform.DefaultPlatformID {
 		return conflict("cannot delete Default platform")
 	}
@@ -621,6 +630,9 @@ func (s *ControlPlaneService) DeletePlatform(id string) error {
 
 // ResetPlatformToDefault resets a platform to env defaults.
 func (s *ControlPlaneService) ResetPlatformToDefault(id string) (*PlatformResponse, error) {
+	s.platformMu.Lock()
+	defer s.platformMu.Unlock()
+
 	name, err := s.Engine.GetPlatformName(id)
 	if err != nil {
 		if errors.Is(err, state.ErrNotFound) {

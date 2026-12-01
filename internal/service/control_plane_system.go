@@ -65,6 +65,8 @@ type ControlPlaneService struct {
 	configMu      sync.Mutex
 	configVersion int
 	endpointMu    sync.RWMutex
+	// platformMu serializes platform writes so domain route references stay consistent.
+	platformMu sync.Mutex
 }
 
 // ------------------------------------------------------------------
