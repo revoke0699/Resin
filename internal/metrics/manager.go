@@ -92,6 +92,7 @@ type Manager struct {
 }
 
 type persistTask struct {
+	bucketWritten   bool
 	Bucket          *BucketFlushData
 	NodePool        *nodePoolSnapshot
 	GlobalLatency   []int64
@@ -624,8 +625,12 @@ func (m *Manager) writePersistTask(task *persistTask) error {
 		return fmt.Errorf("metrics repo is nil")
 	}
 
-	if err := m.repo.WriteBucket(task.Bucket); err != nil {
-		return fmt.Errorf("write bucket: %w", err)
+	// Scoped traffic is added to the stored row, so a retry must not write the bucket twice.
+	if !task.bucketWritten {
+		if err := m.repo.WriteBucket(task.Bucket); err != nil {
+			return fmt.Errorf("write bucket: %w", err)
+		}
+		task.bucketWritten = true
 	}
 	if task.NodePool != nil {
 		if err := m.repo.WriteNodePoolSnapshot(
