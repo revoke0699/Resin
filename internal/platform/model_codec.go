@@ -130,7 +130,12 @@ func BuildFromModel(mp model.Platform) (*Platform, error) {
 		)
 	}
 
-	return NewConfiguredPlatform(
+	domainRoutes, err := CompileDomainRoutes(mp.DomainRoutes)
+	if err != nil {
+		return nil, fmt.Errorf("decode platform %s %w", mp.ID, err)
+	}
+
+	plat := NewConfiguredPlatform(
 		mp.ID,
 		mp.Name,
 		regexFilters,
@@ -141,5 +146,7 @@ func BuildFromModel(mp model.Platform) (*Platform, error) {
 		fixedHeader,
 		mp.AllocationPolicy,
 		mp.PassiveCircuitBreakerDisabled,
-	), nil
+	)
+	plat.DomainRoutes = domainRoutes
+	return plat, nil
 }
