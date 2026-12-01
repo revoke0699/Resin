@@ -57,6 +57,10 @@ func (m *Manager) QueryTrafficUsage(scope TrafficScope, fromUnix, toUnix int64) 
 	if err := m.prepareHistoryRead(time.Now()); err != nil {
 		return nil, err
 	}
+	// Count every bucket that overlaps the range, not only those starting inside it.
+	if width := int64(m.BucketSeconds()); width > 0 && fromUnix > 0 {
+		fromUnix -= fromUnix % width
+	}
 	rows, err := m.repo.QueryTrafficUsage(scope, fromUnix, toUnix)
 	if err != nil {
 		return nil, err

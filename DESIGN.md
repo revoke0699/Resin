@@ -2230,7 +2230,7 @@ API 阻塞到更新完成
 }
 ```
 
-* 字节数在请求结束时按请求日志口径（`ingress_bytes`/`egress_bytes`）归属到所路由的 Platform 与节点所属订阅，按总量降序返回，包含当前未落盘的 bucket。
+* 字节数在请求结束时按请求日志口径（`ingress_bytes`/`egress_bytes`）归属到所路由的 Platform 与节点所属订阅，按总量降序返回，包含当前未落盘的 bucket。统计粒度为 bucket：与查询区间有重叠的 bucket 整个计入，因此区间起点会向下对齐到 bucket 边界。
 * 节点同时属于多个订阅时，流量计入每个订阅，因此订阅合计可能大于全局流量。
 * 长连接（CONNECT / SOCKS5 隧道）的流量在连接关闭时一次性计入。
 

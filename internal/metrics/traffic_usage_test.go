@@ -76,3 +76,58 @@ func TestTrafficUsage_AttributesRequestBytesToPlatformAndSubscriptions(t *testin
 		t.Fatalf("out-of-range usage: %+v, %v", got, err)
 	}
 }
+
+func TestTrafficUsage_RestartInSameBucketAccumulates(t *testing.T) {
+	repo, err := NewMetricsRepo(filepath.Join(t.TempDir(), "metrics.db"))
+	if err != nil {
+		t.Fatalf("NewMetricsRepo: %v", err)
+	}
+	defer repo.Close()
+
+	key := TrafficScopeKey{Scope: TrafficScopePlatform, ID: "p1"}
+	for _, bytes := range []int64{100, 5} {
+		// Each write stands for one process lifetime flushing the same bucket.
+		data := &BucketFlushData{BucketStartUnix: 7200, ScopedTraffic: map[TrafficScopeKey]trafficAccum{
+			key: {IngressBytes: bytes, EgressBytes: bytes},
+		}}
+		if err := repo.WriteBucket(data); err != nil {
+			t.Fatalf("WriteBucket: %v", err)
+		}
+	}
+
+	rows, err := repo.QueryTrafficUsage(TrafficScopePlatform, 0, 10000)
+	if err != nil {
+		t.Fatalf("QueryTrafficUsage: %v", err)
+	}
+	want := TrafficUsageRow{ID: "p1", IngressBytes: 105, EgressBytes: 105}
+	if len(rows) != 1 || rows[0] != want {
+		t.Fatalf("got %+v, want %+v", rows, want)
+	}
+}
+
+func TestTrafficUsage_IncludesBucketOverlappingRangeStart(t *testing.T) {
+	repo, err := NewMetricsRepo(filepath.Join(t.TempDir(), "metrics.db"))
+	if err != nil {
+		t.Fatalf("NewMetricsRepo: %v", err)
+	}
+	defer repo.Close()
+	mgr := NewManager(ManagerConfig{Repo: repo, BucketSeconds: 3600})
+
+	current := mgr.bucket.CurrentBucketStartUnix()
+	data := &BucketFlushData{BucketStartUnix: current - 3600, ScopedTraffic: map[TrafficScopeKey]trafficAccum{
+		{Scope: TrafficScopePlatform, ID: "p1"}: {IngressBytes: 40, EgressBytes: 2},
+	}}
+	if err := repo.WriteBucket(data); err != nil {
+		t.Fatalf("WriteBucket: %v", err)
+	}
+
+	// The range starts in the middle of the previous bucket.
+	rows, err := mgr.QueryTrafficUsage(TrafficScopePlatform, current-1800, current+3600)
+	if err != nil {
+		t.Fatalf("QueryTrafficUsage: %v", err)
+	}
+	want := TrafficUsageRow{ID: "p1", IngressBytes: 40, EgressBytes: 2}
+	if len(rows) != 1 || rows[0] != want {
+		t.Fatalf("got %+v, want %+v", rows, want)
+	}
+}
