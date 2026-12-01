@@ -41,6 +41,10 @@ type Platform struct {
 	AllocationPolicy                 AllocationPolicy
 	PassiveCircuitBreakerDisabled    bool
 
+	// DomainRoutes redirects requests entering through this platform to other
+	// platforms by target host. Nil when no rules are configured.
+	DomainRoutes *DomainRouteTable
+
 	// Routable view & its lock.
 	// viewMu serializes both FullRebuild and NotifyDirty.
 	view   *RoutableView

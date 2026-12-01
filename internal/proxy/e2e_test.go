@@ -162,6 +162,15 @@ func TestForwardProxy_E2EHTTPSuccess(t *testing.T) {
 		if logEv.IngressBytes < int64(len("forward-e2e")) {
 			t.Fatalf("IngressBytes: got %d, want >= %d", logEv.IngressBytes, len("forward-e2e"))
 		}
+		finished := <-emitter.finishedCh
+		if finished.IngressBytes != logEv.IngressBytes || finished.EgressBytes != logEv.EgressBytes {
+			t.Fatalf("finished event bytes %d/%d, want log bytes %d/%d",
+				finished.IngressBytes, finished.EgressBytes, logEv.IngressBytes, logEv.EgressBytes)
+		}
+		if finished.PlatformID != logEv.PlatformID || finished.NodeHash.Hex() != logEv.NodeHash {
+			t.Fatalf("finished event route %q/%s, want %q/%s",
+				finished.PlatformID, finished.NodeHash.Hex(), logEv.PlatformID, logEv.NodeHash)
+		}
 	case <-time.After(500 * time.Millisecond):
 		t.Fatal("expected forward log event")
 	}

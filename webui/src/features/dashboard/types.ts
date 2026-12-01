@@ -36,6 +36,16 @@ export type HistoryTrafficItem = {
   egress_bytes: number;
 };
 
+export type TrafficUsageScope = "platform" | "subscription";
+
+export type TrafficUsageItem = {
+  id: string;
+  name: string;
+  deleted: boolean;
+  ingress_bytes: number;
+  egress_bytes: number;
+};
+
 export type HistoryRequestsItem = {
   bucket_start: string;
   bucket_end: string;

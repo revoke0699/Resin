@@ -26,6 +26,7 @@ type PlatformResponse struct {
 	StickyTTL                        string   `json:"sticky_ttl"`
 	RegexFilters                     []string `json:"regex_filters"`
 	RegionFilters                    []string `json:"region_filters"`
+	DomainRoutes                     []string `json:"domain_routes"`
 	RoutableNodeCount                int      `json:"routable_node_count"`
 	ReverseProxyMissAction           string   `json:"reverse_proxy_miss_action"`
 	ReverseProxyEmptyAccountBehavior string   `json:"reverse_proxy_empty_account_behavior"`
@@ -44,6 +45,7 @@ func platformToResponse(p model.Platform) PlatformResponse {
 		StickyTTL:                        time.Duration(p.StickyTTLNs).String(),
 		RegexFilters:                     append([]string(nil), p.RegexFilters...),
 		RegionFilters:                    append([]string(nil), p.RegionFilters...),
+		DomainRoutes:                     append([]string{}, p.DomainRoutes...),
 		RoutableNodeCount:                0,
 		ReverseProxyMissAction:           p.ReverseProxyMissAction,
 		ReverseProxyEmptyAccountBehavior: behavior,
@@ -71,6 +73,7 @@ type platformConfig struct {
 	StickyTTLNs                      int64
 	RegexFilters                     []string
 	RegionFilters                    []string
+	DomainRoutes                     []string
 	ReverseProxyMissAction           string
 	ReverseProxyEmptyAccountBehavior string
 	ReverseProxyFixedAccountHeader   string
@@ -116,6 +119,7 @@ func platformConfigFromModel(mp model.Platform) platformConfig {
 		StickyTTLNs:                      mp.StickyTTLNs,
 		RegexFilters:                     append([]string(nil), mp.RegexFilters...),
 		RegionFilters:                    append([]string(nil), mp.RegionFilters...),
+		DomainRoutes:                     append([]string(nil), mp.DomainRoutes...),
 		ReverseProxyMissAction:           mp.ReverseProxyMissAction,
 		ReverseProxyEmptyAccountBehavior: normalizePlatformEmptyAccountBehavior(mp.ReverseProxyEmptyAccountBehavior),
 		ReverseProxyFixedAccountHeader:   normalizeHeaderFieldName(mp.ReverseProxyFixedAccountHeader),
@@ -131,6 +135,7 @@ func (cfg platformConfig) toModel(id string, updatedAtNs int64) model.Platform {
 		StickyTTLNs:                      cfg.StickyTTLNs,
 		RegexFilters:                     append([]string(nil), cfg.RegexFilters...),
 		RegionFilters:                    append([]string(nil), cfg.RegionFilters...),
+		DomainRoutes:                     append([]string(nil), cfg.DomainRoutes...),
 		ReverseProxyMissAction:           cfg.ReverseProxyMissAction,
 		ReverseProxyEmptyAccountBehavior: cfg.ReverseProxyEmptyAccountBehavior,
 		ReverseProxyFixedAccountHeader:   cfg.ReverseProxyFixedAccountHeader,
@@ -145,7 +150,11 @@ func (cfg platformConfig) toRuntime(id string) (*platform.Platform, error) {
 	if err != nil {
 		return nil, err
 	}
-	return platform.NewConfiguredPlatform(
+	domainRoutes, err := platform.CompileDomainRoutes(cfg.DomainRoutes)
+	if err != nil {
+		return nil, err
+	}
+	plat := platform.NewConfiguredPlatform(
 		id,
 		cfg.Name,
 		compiledRegexFilters,
@@ -156,7 +165,49 @@ func (cfg platformConfig) toRuntime(id string) (*platform.Platform, error) {
 		cfg.ReverseProxyFixedAccountHeader,
 		cfg.AllocationPolicy,
 		cfg.PassiveCircuitBreakerDisabled,
-	), nil
+	)
+	plat.DomainRoutes = domainRoutes
+	return plat, nil
+}
+
+// validatePlatformDomainRoutes normalizes cfg.DomainRoutes and checks that every
+// target platform exists and is not the platform itself.
+func (s *ControlPlaneService) validatePlatformDomainRoutes(cfg *platformConfig) *ServiceError {
+	normalized := make([]string, 0, len(cfg.DomainRoutes))
+	for i, rule := range cfg.DomainRoutes {
+		pattern, target, err := platform.ParseDomainRoute(rule)
+		if err != nil {
+			return invalidArg(fmt.Sprintf("domain_routes[%d]: %v", i, err))
+		}
+		if target == cfg.Name {
+			return invalidArg(fmt.Sprintf("domain_routes[%d]: target platform must not be the platform itself", i))
+		}
+		if _, ok := s.Pool.GetPlatformByName(target); !ok {
+			return invalidArg(fmt.Sprintf("domain_routes[%d]: platform %q not found", i, target))
+		}
+		normalized = append(normalized, pattern+" "+target)
+	}
+	cfg.DomainRoutes = normalized
+	return nil
+}
+
+// domainRouteReferrer returns the name of a platform, other than excludeID,
+// whose domain routes target the named platform.
+func (s *ControlPlaneService) domainRouteReferrer(name, excludeID string) string {
+	referrer := ""
+	s.Pool.RangePlatforms(func(p *platform.Platform) bool {
+		if p.ID == excludeID {
+			return true
+		}
+		for _, target := range p.DomainRoutes.Targets() {
+			if target == name {
+				referrer = p.Name
+				return false
+			}
+		}
+		return true
+	})
+	return referrer
 }
 
 func validatePlatformMissAction(raw string) *ServiceError {
@@ -329,6 +380,7 @@ type CreatePlatformRequest struct {
 	StickyTTL                        *string  `json:"sticky_ttl"`
 	RegexFilters                     []string `json:"regex_filters"`
 	RegionFilters                    []string `json:"region_filters"`
+	DomainRoutes                     []string `json:"domain_routes"`
 	ReverseProxyMissAction           *string  `json:"reverse_proxy_miss_action"`
 	ReverseProxyEmptyAccountBehavior *string  `json:"reverse_proxy_empty_account_behavior"`
 	ReverseProxyFixedAccountHeader   *string  `json:"reverse_proxy_fixed_account_header"`
@@ -338,6 +390,9 @@ type CreatePlatformRequest struct {
 
 // CreatePlatform creates a new platform.
 func (s *ControlPlaneService) CreatePlatform(req CreatePlatformRequest) (*PlatformResponse, error) {
+	s.platformMu.Lock()
+	defer s.platformMu.Unlock()
+
 	// Validate name.
 	if req.Name == nil {
 		return nil, invalidArg("name is required")
@@ -370,6 +425,9 @@ func (s *ControlPlaneService) CreatePlatform(req CreatePlatformRequest) (*Platfo
 	if req.RegionFilters != nil {
 		cfg.RegionFilters = req.RegionFilters
 	}
+	if req.DomainRoutes != nil {
+		cfg.DomainRoutes = req.DomainRoutes
+	}
 	if req.ReverseProxyMissAction != nil {
 		if err := setPlatformMissAction(&cfg, *req.ReverseProxyMissAction); err != nil {
 			return nil, err
@@ -394,6 +452,9 @@ func (s *ControlPlaneService) CreatePlatform(req CreatePlatformRequest) (*Platfo
 	if err := validatePlatformConfig(&cfg, true); err != nil {
 		return nil, err
 	}
+	if err := s.validatePlatformDomainRoutes(&cfg); err != nil {
+		return nil, err
+	}
 
 	id := uuid.New().String()
 	mp, plat, svcErr := s.compileAndUpsertPlatform(id, cfg)
@@ -415,6 +476,9 @@ func (s *ControlPlaneService) CreatePlatform(req CreatePlatformRequest) (*Platfo
 // This is not RFC 7396 JSON Merge Patch: patch must be a non-empty object and
 // null values are rejected.
 func (s *ControlPlaneService) UpdatePlatform(id string, patchJSON json.RawMessage) (*PlatformResponse, error) {
+	s.platformMu.Lock()
+	defer s.platformMu.Unlock()
+
 	patch, verr := parseMergePatch(patchJSON)
 	if verr != nil {
 		return nil, verr
@@ -476,6 +540,12 @@ func (s *ControlPlaneService) UpdatePlatform(id string, patchJSON json.RawMessag
 		cfg.RegionFilters = filters
 	}
 
+	if routes, ok, err := patch.optionalStringSlice("domain_routes"); err != nil {
+		return nil, err
+	} else if ok {
+		cfg.DomainRoutes = routes
+	}
+
 	if ma, ok, err := patch.optionalString("reverse_proxy_miss_action"); err != nil {
 		return nil, err
 	} else if ok {
@@ -511,6 +581,14 @@ func (s *ControlPlaneService) UpdatePlatform(id string, patchJSON json.RawMessag
 	if err := validatePlatformConfig(&cfg, regionFiltersPatched); err != nil {
 		return nil, err
 	}
+	if err := s.validatePlatformDomainRoutes(&cfg); err != nil {
+		return nil, err
+	}
+	if cfg.Name != current.Name {
+		if referrer := s.domainRouteReferrer(current.Name, id); referrer != "" {
+			return nil, conflict(fmt.Sprintf("cannot rename: platform is a domain route target of platform %q", referrer))
+		}
+	}
 
 	mp, plat, svcErr := s.compileAndUpsertPlatform(id, cfg)
 	if svcErr != nil {
@@ -528,8 +606,16 @@ func (s *ControlPlaneService) UpdatePlatform(id string, patchJSON json.RawMessag
 
 // DeletePlatform deletes a platform.
 func (s *ControlPlaneService) DeletePlatform(id string) error {
+	s.platformMu.Lock()
+	defer s.platformMu.Unlock()
+
 	if id == platform.DefaultPlatformID {
 		return conflict("cannot delete Default platform")
+	}
+	if name, err := s.Engine.GetPlatformName(id); err == nil {
+		if referrer := s.domainRouteReferrer(name, id); referrer != "" {
+			return conflict(fmt.Sprintf("cannot delete: platform is a domain route target of platform %q", referrer))
+		}
 	}
 
 	if err := s.Engine.DeletePlatform(id); err != nil {
@@ -544,6 +630,9 @@ func (s *ControlPlaneService) DeletePlatform(id string) error {
 
 // ResetPlatformToDefault resets a platform to env defaults.
 func (s *ControlPlaneService) ResetPlatformToDefault(id string) (*PlatformResponse, error) {
+	s.platformMu.Lock()
+	defer s.platformMu.Unlock()
+
 	name, err := s.Engine.GetPlatformName(id)
 	if err != nil {
 		if errors.Is(err, state.ErrNotFound) {

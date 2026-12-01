@@ -14,8 +14,9 @@ import {
   getDashboardGlobalHistoryData,
   getDashboardGlobalRealtimeData,
   getDashboardGlobalSnapshotData,
+  getTrafficUsage,
 } from "./api";
-import type { DashboardGlobalData, LatencyBucket, TimeWindow } from "./types";
+import type { DashboardGlobalData, LatencyBucket, TimeWindow, TrafficUsageScope } from "./types";
 import { aggregateTrendInput, getThroughputAxisMax, getTrendBucketWidth, type TrendPoint } from "./trend-aggregation";
 
 type RangeKey = "15m" | "1h" | "6h" | "24h";
@@ -705,6 +706,62 @@ function historyRefreshMsFromBuckets(bucketSeconds: Array<number | undefined>): 
   return Math.min(MAX_HISTORY_REFRESH_MS, Math.max(MIN_HISTORY_REFRESH_MS, intervalMs));
 }
 
+function TrafficUsagePanel({ scope, rangeKey }: { scope: TrafficUsageScope; rangeKey: RangeKey }) {
+  const { t } = useI18n();
+  const usageQuery = useQuery({
+    queryKey: ["dashboard-traffic-usage", scope, rangeKey],
+    queryFn: () => getTrafficUsage(scope, getTimeWindow(rangeKey)),
+    refetchInterval: DEFAULT_HISTORY_REFRESH_MS,
+    placeholderData: (prev) => prev,
+  });
+  const items = usageQuery.data ?? [];
+  const isPlatform = scope === "platform";
+
+  return (
+    <Card className="dashboard-panel">
+      <div className="dashboard-panel-header">
+        <h3>{isPlatform ? t("平台流量") : t("订阅流量")}</h3>
+        <p>
+          {isPlatform
+            ? t("窗口内各平台的请求流量，按请求结束时间统计")
+            : t("窗口内各订阅节点承载的流量；节点属于多个订阅时各订阅均计入")}
+        </p>
+      </div>
+      {usageQuery.isError ? (
+        <p className="muted">{formatApiErrorMessage(usageQuery.error, t)}</p>
+      ) : items.length === 0 ? (
+        <p className="muted">{usageQuery.isPending ? t("加载中...") : t("窗口内暂无流量")}</p>
+      ) : (
+        <div className="dashboard-usage-scroll">
+          <table className="dashboard-usage-table">
+            <thead>
+              <tr>
+                <th>{isPlatform ? t("平台") : t("订阅")}</th>
+                <th>{t("下载")}</th>
+                <th>{t("上传")}</th>
+                <th>{t("合计")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => (
+                <tr key={item.id}>
+                  <td title={item.id}>
+                    {item.name || item.id}
+                    {item.deleted ? <span className="muted"> ({t("已删除")})</span> : null}
+                  </td>
+                  <td>{formatBytes(item.ingress_bytes)}</td>
+                  <td>{formatBytes(item.egress_bytes)}</td>
+                  <td>{formatBytes(item.ingress_bytes + item.egress_bytes)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 export function DashboardPage() {
   const { t } = useI18n();
   const [rangeKey, setRangeKey] = useState<RangeKey>("6h");
@@ -1122,6 +1179,9 @@ export function DashboardPage() {
             <span>{t("窗口内总流量")} {formatBytes(totalTrafficBytes)}</span>
           </div>
         </Card>
+
+        <TrafficUsagePanel scope="platform" rangeKey={rangeKey} />
+        <TrafficUsagePanel scope="subscription" rangeKey={rangeKey} />
 
         <Card className="dashboard-panel">
           <div className="dashboard-panel-header">

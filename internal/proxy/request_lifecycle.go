@@ -91,6 +91,8 @@ func (l *requestLifecycle) finish() {
 	l.finished.DurationNs = durationNs
 	l.log.DurationNs = durationNs
 	l.log.FirstByteDurationNs = l.firstByteDurationNs.Load()
+	l.finished.IngressBytes = l.log.IngressBytes
+	l.finished.EgressBytes = l.log.EgressBytes
 	l.events.EmitRequestFinished(l.finished)
 	l.events.EmitRequestLog(l.log)
 }
@@ -179,6 +181,7 @@ func (l *requestLifecycle) setRespBodyCapture(c *payloadCaptureReadCloser) {
 
 func (l *requestLifecycle) setRouteResult(result routing.RouteResult) {
 	l.finished.PlatformID = result.PlatformID
+	l.finished.NodeHash = result.NodeHash
 	l.log.PlatformID = result.PlatformID
 	l.log.PlatformName = result.PlatformName
 	l.log.NodeHash = result.NodeHash.Hex()

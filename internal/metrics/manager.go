@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Resinat/Resin/internal/node"
 	"github.com/Resinat/Resin/internal/proxy"
 )
 
@@ -40,6 +41,9 @@ type ManagerConfig struct {
 	LeasesRealtimeCapacity      int
 	LeasesIntervalSec           int
 	RuntimeStats                RuntimeStatsProvider
+	// NodeSubscriptions resolves the subscriptions holding a node, used to
+	// attribute traffic per subscription. Nil disables that dimension.
+	NodeSubscriptions func(node.Hash) []string
 }
 
 // Manager is the central metrics coordinator.
@@ -54,7 +58,8 @@ type Manager struct {
 	leasesRing      *RealtimeRing
 	repo            *MetricsRepo
 
-	runtimeStats RuntimeStatsProvider
+	runtimeStats      RuntimeStatsProvider
+	nodeSubscriptions func(node.Hash) []string
 
 	throughputInterval  time.Duration
 	connectionsInterval time.Duration
@@ -87,6 +92,7 @@ type Manager struct {
 }
 
 type persistTask struct {
+	bucketWritten   bool
 	Bucket          *BucketFlushData
 	NodePool        *nodePoolSnapshot
 	GlobalLatency   []int64
@@ -139,6 +145,7 @@ func NewManager(cfg ManagerConfig) *Manager {
 		leasesRing:          NewRealtimeRing(cfg.LeasesRealtimeCapacity),
 		repo:                cfg.Repo,
 		runtimeStats:        cfg.RuntimeStats,
+		nodeSubscriptions:   cfg.NodeSubscriptions,
 		throughputInterval:  time.Duration(throughputSec) * time.Second,
 		connectionsInterval: time.Duration(connectionsSec) * time.Second,
 		leasesInterval:      time.Duration(leasesSec) * time.Second,
@@ -187,6 +194,14 @@ func (m *Manager) Stop() {
 func (m *Manager) OnRequestFinished(ev proxy.RequestFinishedEvent) {
 	latencyMs := ev.DurationNs / 1e6
 	m.collector.RecordRequest(ev.PlatformID, ev.NetOK, latencyMs, ev.IsConnect)
+
+	if ev.IngressBytes > 0 || ev.EgressBytes > 0 {
+		var subscriptionIDs []string
+		if m.nodeSubscriptions != nil && ev.NodeHash != node.Zero {
+			subscriptionIDs = m.nodeSubscriptions(ev.NodeHash)
+		}
+		m.bucket.AddScopedTraffic(ev.PlatformID, subscriptionIDs, ev.IngressBytes, ev.EgressBytes)
+	}
 }
 
 // OnTrafficDelta records global traffic bytes (implements proxy.MetricsEventSink).
@@ -610,8 +625,12 @@ func (m *Manager) writePersistTask(task *persistTask) error {
 		return fmt.Errorf("metrics repo is nil")
 	}
 
-	if err := m.repo.WriteBucket(task.Bucket); err != nil {
-		return fmt.Errorf("write bucket: %w", err)
+	// Scoped traffic is added to the stored row, so a retry must not write the bucket twice.
+	if !task.bucketWritten {
+		if err := m.repo.WriteBucket(task.Bucket); err != nil {
+			return fmt.Errorf("write bucket: %w", err)
+		}
+		task.bucketWritten = true
 	}
 	if task.NodePool != nil {
 		if err := m.repo.WriteNodePoolSnapshot(

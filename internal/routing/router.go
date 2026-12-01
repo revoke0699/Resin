@@ -85,6 +85,14 @@ func (r *Router) RouteRequest(platName, account, target string) (RouteResult, er
 		return RouteResult{}, err
 	}
 
+	if routedName, ok := plat.DomainRoutes.Match(target); ok {
+		// Domain routes are resolved once; the target platform's own rules are
+		// not applied, so rule chains and loops cannot occur.
+		if plat, err = r.resolvePlatform(routedName); err != nil {
+			return RouteResult{}, err
+		}
+	}
+
 	targetDomain := netutil.ExtractDomain(target)
 	state := r.ensurePlatformState(plat.ID)
 	var result RouteResult

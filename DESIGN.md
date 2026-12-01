@@ -1296,6 +1296,7 @@ Body：
 * `sticky_ttl`：合法 Go duration。
 * `regex_filters`：节点标签过滤规则列表，语义与校验见“节点标签过滤规则”。
 * `region_filters`：每项为 ISO 3166-1 alpha-2 小写代码。
+* `domain_routes`（可选，创建与更新均可设置）：域名分流规则列表，每项为 `<域名规则> <目标平台名>`。`example.com` 精确匹配，`.example.com` 匹配该域名及全部子域名，另支持 `*`、`?` 通配符；按顺序匹配，首条命中生效。经本平台接入且目标域名命中的请求改由目标平台路由，粘性租约、请求日志与统计均归属目标平台；目标平台自身的 `domain_routes` 不再递归应用。目标平台必须存在且不能是自身；被引用的平台不可删除或改名。
 * 枚举字段：`reverse_proxy_miss_action` 仅 `TREAT_AS_EMPTY|REJECT`；`reverse_proxy_empty_account_behavior` 仅 `RANDOM|FIXED_HEADER|ACCOUNT_HEADER_RULE`；`allocation_policy` 仅 `BALANCED|PREFER_LOW_LATENCY|PREFER_IDLE_IP`。
 * `passive_circuit_breaker_disabled`：布尔值。设为 `true` 后，此 Platform 的用户代理请求失败不会增加节点熔断计数；主动探测不受影响。成功请求仍会清除节点连续失败计数并可恢复熔断节点。
 * 组合约束：当 `reverse_proxy_empty_account_behavior=FIXED_HEADER` 时，`reverse_proxy_fixed_account_header` 必填；其值支持多行，每行一个合法 HTTP Header 字段名（会按顺序尝试提取）。
@@ -2216,6 +2217,22 @@ API 阻塞到更新完成
   ]
 }
 ```
+
+##### 流量用量（按 Platform / 订阅汇总）
+**GET** `/metrics/traffic/usage?scope=platform|subscription&from=&to=`
+
+```json
+{
+  "scope": "platform",
+  "items": [
+    { "id": "<platform or subscription id>", "name": "Default", "deleted": false, "ingress_bytes": 123, "egress_bytes": 45 }
+  ]
+}
+```
+
+* 字节数在请求结束时按请求日志口径（`ingress_bytes`/`egress_bytes`）归属到所路由的 Platform 与节点所属订阅，按总量降序返回，包含当前未落盘的 bucket。统计粒度为 bucket：与查询区间有重叠的 bucket 整个计入，因此区间起点会向下对齐到 bucket 边界。
+* 节点同时属于多个订阅时，流量计入每个订阅，因此订阅合计可能大于全局流量。
+* 长连接（CONNECT / SOCKS5 隧道）的流量在连接关闭时一次性计入。
 
 ##### 请求数与成功率（全局/Platform）
 **GET** `/metrics/history/requests?from=&to=&platform_id=`

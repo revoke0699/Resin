@@ -14,6 +14,7 @@ type BucketAggregator struct {
 	// Current bucket state (accumulated since last flush).
 	currentStart int64 // bucket_start_unix
 	traffic      trafficAccum
+	scoped       map[TrafficScopeKey]trafficAccum
 	requests     map[string]*requestAccum // platformID -> accum
 	probes       probeAccum
 	leaseLife    map[string]*leaseLifeAccum // platformID -> accum
@@ -22,6 +23,20 @@ type BucketAggregator struct {
 type trafficAccum struct {
 	IngressBytes int64
 	EgressBytes  int64
+}
+
+// TrafficScope is the dimension a per-request traffic total is attributed to.
+type TrafficScope string
+
+const (
+	TrafficScopePlatform     TrafficScope = "platform"
+	TrafficScopeSubscription TrafficScope = "subscription"
+)
+
+// TrafficScopeKey identifies one platform or subscription.
+type TrafficScopeKey struct {
+	Scope TrafficScope
+	ID    string
 }
 
 type requestAccum struct {
@@ -44,6 +59,9 @@ type BucketFlushData struct {
 	// Global traffic accumulation.
 	Traffic trafficAccum
 
+	// Per-platform and per-subscription traffic, attributed at request finish.
+	ScopedTraffic map[TrafficScopeKey]trafficAccum
+
 	// Requests per scope.
 	Requests map[string]requestAccum
 
@@ -64,6 +82,7 @@ func NewBucketAggregator(bucketSeconds int) *BucketAggregator {
 	return &BucketAggregator{
 		bucketSeconds: int64(bucketSeconds),
 		currentStart:  start,
+		scoped:        make(map[TrafficScopeKey]trafficAccum),
 		requests:      make(map[string]*requestAccum),
 		leaseLife:     make(map[string]*leaseLifeAccum),
 	}
@@ -76,6 +95,45 @@ func (b *BucketAggregator) AddTraffic(ingress, egress int64) {
 
 	b.traffic.IngressBytes += ingress
 	b.traffic.EgressBytes += egress
+}
+
+// AddScopedTraffic attributes one finished request's bytes to its platform and
+// to every subscription that holds the routed node.
+func (b *BucketAggregator) AddScopedTraffic(platformID string, subscriptionIDs []string, ingress, egress int64) {
+	if ingress <= 0 && egress <= 0 {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	add := func(key TrafficScopeKey) {
+		acc := b.scoped[key]
+		acc.IngressBytes += ingress
+		acc.EgressBytes += egress
+		b.scoped[key] = acc
+	}
+	if platformID != "" {
+		add(TrafficScopeKey{Scope: TrafficScopePlatform, ID: platformID})
+	}
+	for _, subID := range subscriptionIDs {
+		if subID != "" {
+			add(TrafficScopeKey{Scope: TrafficScopeSubscription, ID: subID})
+		}
+	}
+}
+
+// SnapshotScopedTraffic returns the current bucket's totals for one scope.
+func (b *BucketAggregator) SnapshotScopedTraffic(scope TrafficScope) (bucketStartUnix int64, totals map[string]trafficAccum) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	totals = make(map[string]trafficAccum)
+	for key, acc := range b.scoped {
+		if key.Scope == scope {
+			totals[key.ID] = acc
+		}
+	}
+	return b.currentStart, totals
 }
 
 // SnapshotTraffic returns the current bucket's global traffic.
@@ -193,6 +251,7 @@ func (b *BucketAggregator) MaybeFlush(now time.Time) *BucketFlushData {
 	data := &BucketFlushData{
 		BucketStartUnix: b.currentStart,
 		Traffic:         b.traffic,
+		ScopedTraffic:   b.scoped,
 		Requests:        make(map[string]requestAccum, len(b.requests)),
 		Probes:          b.probes,
 		LeaseLifetimes:  b.leaseLife,
@@ -205,6 +264,7 @@ func (b *BucketAggregator) MaybeFlush(now time.Time) *BucketFlushData {
 	newStart := (nowUnix / b.bucketSeconds) * b.bucketSeconds
 	b.currentStart = newStart
 	b.traffic = trafficAccum{}
+	b.scoped = make(map[TrafficScopeKey]trafficAccum)
 	b.requests = make(map[string]*requestAccum)
 	b.probes = probeAccum{}
 	b.leaseLife = make(map[string]*leaseLifeAccum)
@@ -218,7 +278,7 @@ func (b *BucketAggregator) ForceFlush() *BucketFlushData {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	empty := b.traffic.IngressBytes == 0 && b.traffic.EgressBytes == 0
+	empty := b.traffic.IngressBytes == 0 && b.traffic.EgressBytes == 0 && len(b.scoped) == 0
 	if empty {
 		for range b.requests {
 			empty = false
@@ -232,6 +292,7 @@ func (b *BucketAggregator) ForceFlush() *BucketFlushData {
 	data := &BucketFlushData{
 		BucketStartUnix: b.currentStart,
 		Traffic:         b.traffic,
+		ScopedTraffic:   b.scoped,
 		Requests:        make(map[string]requestAccum, len(b.requests)),
 		Probes:          b.probes,
 		LeaseLifetimes:  b.leaseLife,
@@ -241,6 +302,7 @@ func (b *BucketAggregator) ForceFlush() *BucketFlushData {
 	}
 
 	b.traffic = trafficAccum{}
+	b.scoped = make(map[TrafficScopeKey]trafficAccum)
 	b.requests = make(map[string]*requestAccum)
 	b.probes = probeAccum{}
 	b.leaseLife = make(map[string]*leaseLifeAccum)
