@@ -669,6 +669,26 @@ export function PlatformDetailPage() {
                     </p>
                   </div>
 
+<div className="field-group">
+                    <label className="field-label" htmlFor="detail-edit-domain-routes">
+                      {t("域名分流规则")}
+                    </label>
+                    <Textarea
+                      id="detail-edit-domain-routes"
+                      rows={6}
+                      placeholder={t("每行一条：域名规则 平台名，如 .openai.com US")}
+                      invalid={Boolean(editForm.formState.errors.domain_routes_text)}
+                      {...editForm.register("domain_routes_text")}
+                    />
+                    {editForm.formState.errors.domain_routes_text?.message ? (
+                      <p className="field-error">{t(editForm.formState.errors.domain_routes_text.message)}</p>
+                    ) : null}
+                    <div className="muted" style={{ marginTop: 4, fontSize: 12 }}>
+                      <div>{t("经本平台接入且目标域名命中规则的请求，改由对应平台的节点池与粘性租约处理；按顺序匹配，首条命中生效。")}</div>
+                      <div>{t("example.com 精确匹配；.example.com 匹配该域名及全部子域名；支持 * 与 ? 通配符。")}</div>
+                    </div>
+                  </div>
+
                   <div className="platform-config-actions">
                     <Button type="submit" disabled={updateMutation.isPending}>
                       {updateMutation.isPending ? t("保存中...") : t("保存配置")}

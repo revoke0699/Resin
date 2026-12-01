@@ -373,6 +373,26 @@ export function PlatformPage() {
                 </p>
               </div>
 
+<div className="field-group">
+                <label className="field-label" htmlFor="create-domain-routes">
+                  {t("域名分流规则（可选）")}
+                </label>
+                <Textarea
+                  id="create-domain-routes"
+                  rows={4}
+                  placeholder={t("每行一条：域名规则 平台名，如 .openai.com US")}
+                  invalid={Boolean(createForm.formState.errors.domain_routes_text)}
+                  {...createForm.register("domain_routes_text")}
+                />
+                {createForm.formState.errors.domain_routes_text?.message ? (
+                  <p className="field-error">{t(createForm.formState.errors.domain_routes_text.message)}</p>
+                ) : null}
+                <div className="muted" style={{ marginTop: 4, fontSize: 12 }}>
+                  <div>{t("经本平台接入且目标域名命中规则的请求，改由对应平台的节点池与粘性租约处理；按顺序匹配，首条命中生效。")}</div>
+                  <div>{t("example.com 精确匹配；.example.com 匹配该域名及全部子域名；支持 * 与 ? 通配符。")}</div>
+                </div>
+              </div>
+
               <div className="detail-actions">
                 <Button type="submit" disabled={createMutation.isPending}>
                   {createMutation.isPending ? t("创建中...") : t("确认创建")}

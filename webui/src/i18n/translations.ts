@@ -379,6 +379,14 @@ Note: Once enabled, requests without authentication information are rejected ins
   "节点名正则过滤规则（可选）": "Node name regex filters (optional)",
   "地区过滤规则": "Region filters",
   "地区过滤规则（可选）": "Region filters (optional)",
+  "域名分流规则": "Domain routes",
+  "域名分流规则（可选）": "Domain routes (optional)",
+  "每行一条：域名规则 平台名，如 .openai.com US": "One per line: <domain pattern> <platform>, e.g. .openai.com US",
+  "域名分流规则格式应为：域名规则 平台名": "Each domain route must be: <domain pattern> <platform>",
+  "经本平台接入且目标域名命中规则的请求，改由对应平台的节点池与粘性租约处理；按顺序匹配，首条命中生效。":
+    "Requests entering through this platform whose target host matches a rule use the target platform's node pool and sticky leases instead. Rules are checked in order; the first match wins.",
+  "example.com 精确匹配；.example.com 匹配该域名及全部子域名；支持 * 与 ? 通配符。":
+    "example.com matches exactly; .example.com matches the domain and all subdomains; * and ? wildcards are supported.",
   "每行一条": "One per line",
   "每行一条正则表达式，例如：\n\n香港\n日本\n*专线\n!过期\n!失效\n\n表示：选择【香港】或【日本】的【专线】节点，并排除包含【过期】或【失效】的节点。":
     "One regular expression per line, for example:\n\nHong Kong\nJapan\n*Dedicated\n!Expired\n!Invalid\n\nMeaning: select [Dedicated] nodes containing [Hong Kong] or [Japan], and exclude nodes containing [Expired] or [Invalid].",
