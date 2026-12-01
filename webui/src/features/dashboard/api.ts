@@ -19,6 +19,8 @@ import type {
   SnapshotNodePool,
   SnapshotPlatformNodePool,
   TimeWindow,
+  TrafficUsageItem,
+  TrafficUsageScope,
 } from "./types";
 
 const basePath = "/api/v1/metrics";
@@ -419,6 +421,19 @@ async function getHistoryTraffic(window: TimeWindow): Promise<HistoryResponse<Hi
     bucket_seconds: toNumber(data.bucket_seconds),
     items: Array.isArray(data.items) ? data.items.map(normalizeHistoryTrafficItem) : [],
   };
+}
+
+export async function getTrafficUsage(scope: TrafficUsageScope, window: TimeWindow): Promise<TrafficUsageItem[]> {
+  const data = await apiRequest<{ items?: TrafficUsageItem[] | null }>(
+    withWindow(`${basePath}/traffic/usage`, window, { scope }),
+  );
+  return (Array.isArray(data.items) ? data.items : []).map((raw) => ({
+    id: toString(raw.id),
+    name: toString(raw.name),
+    deleted: Boolean(raw.deleted),
+    ingress_bytes: toNumber(raw.ingress_bytes),
+    egress_bytes: toNumber(raw.egress_bytes),
+  }));
 }
 
 async function getHistoryRequests(window: TimeWindow): Promise<HistoryResponse<HistoryRequestsItem>> {

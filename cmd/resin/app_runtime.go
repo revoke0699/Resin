@@ -310,8 +310,9 @@ func (a *resinApp) initObservability() error {
 			return entry.SubscriptionIDs()
 		},
 		RuntimeStats: &runtimeStatsAdapter{
-			pool:   a.topoRuntime.pool,
-			router: a.topoRuntime.router,
+			pool:       a.topoRuntime.pool,
+			router:     a.topoRuntime.router,
+			subManager: a.topoRuntime.subManager,
 			authorities: func() []string {
 				return runtimeConfigSnapshot(a.runtimeCfg).LatencyAuthorities
 			},

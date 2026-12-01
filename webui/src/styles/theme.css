@@ -1371,6 +1371,37 @@ a {
   color: #50617c;
 }
 
+.dashboard-usage-scroll {
+  max-height: 260px;
+  overflow: auto;
+}
+
+.dashboard-usage-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.dashboard-usage-table th,
+.dashboard-usage-table td {
+  padding: 6px 8px;
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 1px solid rgba(80, 97, 124, 0.14);
+}
+
+.dashboard-usage-table th {
+  font-weight: 600;
+  color: #50617c;
+}
+
+.dashboard-usage-table th:first-child,
+.dashboard-usage-table td:first-child {
+  text-align: left;
+  white-space: normal;
+  word-break: break-all;
+}
+
 .dashboard-hist-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

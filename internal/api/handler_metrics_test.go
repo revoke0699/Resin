@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -809,4 +810,44 @@ func TestMetricsHandlers_HistoryLeaseLifetime_IncludesCurrentUnflushedBucket(t *
 	if item["p50_ms"] != float64(30000) {
 		t.Fatalf("p50_ms: got %v, want 30000", item["p50_ms"])
 	}
+}
+
+func TestMetricsHandlers_TrafficUsage(t *testing.T) {
+	mgr := newTestMetricsManager(t, "existing-platform")
+	mgr.OnRequestFinished(proxy.RequestFinishedEvent{PlatformID: "existing-platform", IngressBytes: 100, EgressBytes: 20})
+
+	now := time.Now().UTC()
+	window := "&from=" + url.QueryEscape(now.Add(-2*time.Hour).Format(time.RFC3339Nano)) +
+		"&to=" + url.QueryEscape(now.Add(time.Minute).Format(time.RFC3339Nano))
+
+	rec := httptest.NewRecorder()
+	HandleTrafficUsage(mgr).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/metrics/traffic/usage?scope=platform"+window, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status: got %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Scope string `json:"scope"`
+		Items []struct {
+			ID           string `json:"id"`
+			IngressBytes int64  `json:"ingress_bytes"`
+			EgressBytes  int64  `json:"egress_bytes"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("unmarshal body: %v", err)
+	}
+	if body.Scope != "platform" || len(body.Items) != 1 ||
+		body.Items[0].ID != "existing-platform" || body.Items[0].IngressBytes != 100 || body.Items[0].EgressBytes != 20 {
+		t.Fatalf("unexpected body: %s", rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	HandleTrafficUsage(mgr).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/metrics/traffic/usage?scope=subscription"+window, nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"items":[]`) {
+		t.Fatalf("subscription scope: status %d, body=%s", rec.Code, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	HandleTrafficUsage(mgr).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/metrics/traffic/usage?scope=node"+window, nil))
+	assertInvalidArgumentError(t, rec)
 }

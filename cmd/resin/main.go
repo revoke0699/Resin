@@ -560,6 +560,26 @@ type runtimeStatsAdapter struct {
 	pool        *topology.GlobalNodePool
 	router      *routing.Router
 	authorities func() []string
+	subManager  *topology.SubscriptionManager
+}
+
+// TrafficScopeName resolves the current name of a platform or subscription
+// for traffic usage reports. ok is false once the entity has been deleted.
+func (a *runtimeStatsAdapter) TrafficScopeName(scope metrics.TrafficScope, id string) (string, bool) {
+	switch scope {
+	case metrics.TrafficScopePlatform:
+		if plat, ok := a.pool.GetPlatform(id); ok {
+			return plat.Name, true
+		}
+	case metrics.TrafficScopeSubscription:
+		if a.subManager == nil {
+			return "", false
+		}
+		if sub, ok := a.subManager.Get(id); ok {
+			return sub.Name(), true
+		}
+	}
+	return "", false
 }
 
 func (a *runtimeStatsAdapter) TotalNodes() int { return a.pool.Size() }

@@ -283,9 +283,18 @@ func HandleTrafficUsage(mgr *metrics.Manager) http.Handler {
 			WriteError(w, http.StatusInternalServerError, "INTERNAL", err.Error())
 			return
 		}
+		namer, _ := mgr.RuntimeStats().(interface {
+			TrafficScopeName(scope metrics.TrafficScope, id string) (string, bool)
+		})
 		items := mapItems(rows, func(row metrics.TrafficUsageRow) map[string]any {
+			name, exists := "", false
+			if namer != nil {
+				name, exists = namer.TrafficScopeName(scope, row.ID)
+			}
 			return map[string]any{
 				"id":            row.ID,
+				"name":          name,
+				"deleted":       !exists,
 				"ingress_bytes": row.IngressBytes,
 				"egress_bytes":  row.EgressBytes,
 			}
